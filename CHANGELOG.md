@@ -16,6 +16,17 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ---
 
+## [1.3.1] - 2026-12-18
+
+### Corrigido / Melhorado
+- **Ranking Global & Keep-Alive Supabase (`LeaderboardService.gd`, `RankingModal.gd`, `.github/workflows/supabase-keepalive.yml`):**
+  - Reativado o projeto Supabase `dragon-adventure` (`tgwoptupssqptvpmuija`) após pausa por inatividade no plano gratuito e adicionado workflow agendado de keep-alive a cada 3 dias (`cron: "15 10 */3 * *"`) consultando o endpoint público `speedrun_ranks` para evitar novas pausas automáticas.
+  - Tradução amigável de erros técnicos de rede (`TypeError: NetworkError...`, `Failed to fetch`, timeout, HTTP 5xx) em português mantendo o fallback local em `user://speedrun_ranks.json`.
+  - Adicionado botão **`Sincronizar (N)`** na `RankingModal` para reenviar ao Ranking Global recordes salvos localmente com apelido válido enquanto o servidor estava indisponível.
+- **Documentação (`docs/RANKING_SUPABASE.md`):** Documentada a rotina de keep-alive e a sincronização de recordes pendentes.
+
+---
+
 ## [1.3.0] - 2026-11-17
 
 ### Adicionado
@@ -56,7 +67,9 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 ### Adicionado
 - **Suporte Mobile & Tablet completo (`TouchControls.gd`):**
   - Detecção automática de touchscreen (`DisplayServer` + navegador WebGL via `JavaScriptBridge`) com opção manual em `Configurações & Som` (**Auto / Sempre ON / Sempre OFF**) persistida no save (`touch_controls_mode`).
-  - **Joystick Virtual analógico** no canto inferior esquerdo e botões táteis de **Atacar** (segurar para combo contínuo com mira automática no alvo próximo), **Dash** e botão contextual **Interagir** para NPCs e Portais.
+  - **Joystick Virtual analógico** no canto inferior esquerdo para movimento suave de Daniel Ragnar (`TouchControls.gd` + `Player.gd`).
+  - **Botões de Ação Táteis** no canto inferior direito:
+    - Botão principal de **Atacar** (segurar para combo contínuo com mira automática no alvo próximo), **Dash** e botão contextual **Interagir** para NPCs e Portais.
   - **Slots de Magia clicáveis/tocáveis** diretamente na `BottomBar` (conjuram magias desbloqueadas ou exibem/alternam a dica de desbloqueio por toque em magias bloqueadas, sem depender de hover de mouse).
   - Suporte a toque direto em **NPCs**, **Portais**, **Minimapa**, **Slots de Equipamento** e aviso discreto de orientação caso o smartphone esteja em modo retrato.
   - Desbloqueio de música (`AudioManager._input`) também em `InputEventScreenTouch` (Android Chrome / iOS Safari) com texturas WebGL (`gl_compatibility`) universais.

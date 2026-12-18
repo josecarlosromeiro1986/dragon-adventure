@@ -4,6 +4,7 @@ extends Node
 
 signal rankings_loaded(category: String, entries: Array, from_network: bool, error_msg: String)
 signal submission_finished(success: bool, entry: Dictionary, error_msg: String)
+signal pending_sync_finished(synced_count: int, failed_count: int, error_msg: String)
 
 const SUPABASE_URL := "https://tgwoptupssqptvpmuija.supabase.co"
 const SUPABASE_PUBLISHABLE_KEY := "sb_publishable_r5Ammd2iO2rOE5eFn8mGaw_Hpo_wThb"
@@ -29,6 +30,7 @@ var _active_submit_req: HTTPRequest = null
 var _js_bridge_ready: bool = false
 var _next_js_req_id: int = 1
 var _pending_js_reqs: Dictionary = {}
+var _is_syncing_pending: bool = false
 
 func _ready():
 	_load_local_data()
@@ -293,6 +295,26 @@ func _mark_run_synced(run_uid: String, remote_row: Dictionary = {}):
 			break
 	_save_local_data()
 
+func get_pending_sync_records() -> Array:
+	var out: Array = []
+	for rec in local_records:
+		if bool(rec.get("synced", false)):
+			continue
+		if float(rec.get("time_seconds", 0.0)) < MIN_GLOBAL_TIME_SECONDS:
+			continue
+		var pname := sanitize_player_name(str(rec.get("player_name", "")))
+		if pname == "Você (Local)" or validate_player_name(pname) != "":
+			continue
+		out.append(rec.duplicate(true))
+	_sort_entries(out)
+	return out
+
+func get_pending_sync_count() -> int:
+	return get_pending_sync_records().size()
+
+func is_syncing_pending() -> bool:
+	return _is_syncing_pending
+
 func _ensure_js_bridge():
 	if _js_bridge_ready or not OS.has_feature("web"):
 		return
@@ -377,7 +399,7 @@ func fetch_global_rankings(category: String, limit: int = 50):
 		_web_fetch_async(url, "GET", web_headers, "", func(ok: bool, status: int, body_txt: String, err_msg: String):
 			if not ok or status < 200 or status >= 300:
 				var fallback := get_cached_global_records(cat)
-				var msg := err_msg if not ok else _describe_http_status(status, body_txt)
+				var msg := _format_friendly_network_error(err_msg) if not ok else _describe_http_status(status, body_txt)
 				rankings_loaded.emit(cat, fallback, false, msg)
 				return
 			_handle_fetch_json(cat, body_txt)
@@ -464,16 +486,61 @@ func submit_current_run(raw_player_name: String):
 		submission_finished.emit(false, entry, "Tempo abaixo de 10s foi salvo nos Meus Recordes locais, mas não entra no Rank Global.")
 		return
 
+	_post_rpc_submit(entry, true, func(ok: bool, response_code: int, body_txt: String, err_str: String):
+		_handle_submit_response(ok, response_code, body_txt, err_str, uid, entry, prev_saved_name)
+	)
+
+func sync_pending_local_runs():
+	if _is_syncing_pending:
+		return
+	var queue := get_pending_sync_records()
+	if queue.is_empty():
+		pending_sync_finished.emit(0, 0, "")
+		return
+	_is_syncing_pending = true
+	_sync_next_pending(queue, 0, 0, 0, "", {})
+
+func _sync_next_pending(queue: Array, idx: int, synced_count: int, failed_count: int, last_err: String, touched_cats: Dictionary):
+	if idx >= queue.size():
+		_is_syncing_pending = false
+		for cat in touched_cats.keys():
+			fetch_global_rankings(str(cat))
+		pending_sync_finished.emit(synced_count, failed_count, last_err)
+		return
+
+	var entry: Dictionary = queue[idx]
+	var uid := str(entry.get("run_uid", ""))
+	var cat := normalize_category(str(entry.get("category", "manual")))
+	_post_rpc_submit(entry, false, func(ok: bool, response_code: int, body_txt: String, err_str: String):
+		var next_synced := synced_count
+		var next_failed := failed_count
+		var next_err := last_err
+		if ok and response_code >= 200 and response_code < 300:
+			var parsed = JSON.parse_string(body_txt)
+			if parsed is Dictionary and bool(parsed.get("ok", false)):
+				_mark_run_synced(uid, parsed)
+				next_synced += 1
+				touched_cats[cat] = true
+			else:
+				next_failed += 1
+				next_err = str(parsed.get("message", "Apelido inválido ou já utilizado.")) if parsed is Dictionary else "Resposta inválida do servidor de ranking."
+		else:
+			next_failed += 1
+			next_err = _format_friendly_network_error(err_str) if not ok else _describe_http_status(response_code, body_txt)
+		_sync_next_pending(queue, idx + 1, next_synced, next_failed, next_err, touched_cats)
+	)
+
+func _post_rpc_submit(entry: Dictionary, cancel_previous: bool, on_done: Callable):
 	var url := "%s/rest/v1/rpc/%s" % [SUPABASE_URL, SUBMIT_RPC_NAME]
 	var body_dict := {
-		"p_run_uid": uid,
-		"p_player_name": entry["player_name"],
-		"p_category": entry["category"],
-		"p_time_seconds": entry["time_seconds"],
-		"p_level": entry["level"],
-		"p_total_kills": entry["total_kills"],
-		"p_bosses_defeated": entry["bosses_defeated"],
-		"p_game_version": entry["game_version"],
+		"p_run_uid": str(entry.get("run_uid", "")),
+		"p_player_name": str(entry.get("player_name", "")),
+		"p_category": normalize_category(str(entry.get("category", "manual"))),
+		"p_time_seconds": snappedf(maxf(0.01, float(entry.get("time_seconds", 0.0))), 0.01),
+		"p_level": clampi(int(entry.get("level", 1)), 1, 999),
+		"p_total_kills": maxi(0, int(entry.get("total_kills", 0))),
+		"p_bosses_defeated": clampi(int(entry.get("bosses_defeated", 6)), 1, 6),
+		"p_game_version": str(entry.get("game_version", GameData.get_game_version())),
 		"p_owner_token": _ensure_player_token()
 	}
 	var json_body := JSON.stringify(body_dict)
@@ -484,12 +551,10 @@ func submit_current_run(raw_player_name: String):
 			"Accept": "application/json",
 			"Content-Type": "application/json"
 		}
-		_web_fetch_async(url, "POST", web_headers, json_body, func(ok: bool, status: int, body_txt: String, err_msg: String):
-			_handle_submit_response(ok, status, body_txt, err_msg, uid, entry, prev_saved_name)
-		)
+		_web_fetch_async(url, "POST", web_headers, json_body, on_done)
 		return
 
-	if is_instance_valid(_active_submit_req):
+	if cancel_previous and is_instance_valid(_active_submit_req):
 		_active_submit_req.cancel_request()
 		_active_submit_req.queue_free()
 
@@ -498,7 +563,8 @@ func submit_current_run(raw_player_name: String):
 	req.accept_gzip = false
 	req.timeout = 10.0
 	add_child(req)
-	_active_submit_req = req
+	if cancel_previous:
+		_active_submit_req = req
 
 	var headers := _make_headers([
 		"Content-Type: application/json"
@@ -507,19 +573,20 @@ func submit_current_run(raw_player_name: String):
 	req.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray):
 		if is_instance_valid(req):
 			req.queue_free()
-		if _active_submit_req == req:
+		if cancel_previous and _active_submit_req == req:
 			_active_submit_req = null
 		var ok := (result == HTTPRequest.RESULT_SUCCESS)
 		var err_str := "" if ok else "sem conexão ou tempo esgotado (código %d)" % result
-		_handle_submit_response(ok, response_code, body.get_string_from_utf8(), err_str, uid, entry, prev_saved_name)
+		on_done.call(ok, response_code, body.get_string_from_utf8(), err_str)
 	)
 
 	var err := req.request(url, headers, HTTPClient.METHOD_POST, json_body)
 	if err != OK:
 		if is_instance_valid(req):
 			req.queue_free()
-		_active_submit_req = null
-		submission_finished.emit(false, entry, "Salvo localmente. Sem conexão para enviar ao ranking global.")
+		if cancel_previous and _active_submit_req == req:
+			_active_submit_req = null
+		on_done.call(false, 0, "", "sem conexão")
 
 func _handle_submit_response(ok: bool, response_code: int, body_txt: String, net_err: String, uid: String, entry: Dictionary, prev_saved_name: String = ""):
 	if ok and response_code >= 200 and response_code < 300:
@@ -543,13 +610,35 @@ func _handle_submit_response(ok: bool, response_code: int, body_txt: String, net
 			submission_finished.emit(false, entry, rpc_msg)
 			return
 
-	var msg := net_err if not ok else _describe_http_status(response_code, body_txt)
+	var msg := _format_friendly_network_error(net_err) if not ok else _describe_http_status(response_code, body_txt)
 	submission_finished.emit(false, entry, "Salvo localmente, mas falhou ao enviar online: " + msg)
+
+static func _format_friendly_network_error(raw_err: String) -> String:
+	var lower := raw_err.strip_edges().to_lower()
+	if lower == "":
+		return "servidor de ranking temporariamente indisponível"
+	if lower.find("tempo esgotado") != -1 or lower.find("timeout") != -1 or lower.find("timed out") != -1:
+		return "tempo esgotado ao conectar ao servidor de ranking"
+	if (
+		lower.find("networkerror") != -1
+		or lower.find("network error") != -1
+		or lower.find("failed to fetch") != -1
+		or lower.find("load failed") != -1
+		or lower.find("err_name_not_resolved") != -1
+		or lower.find("name_not_resolved") != -1
+		or lower.find("typeerror") != -1
+		or lower.find("sem conexão") != -1
+		or lower.find("ponte webgl") != -1
+	):
+		return "sem conexão ou servidor de ranking temporariamente indisponível"
+	return raw_err
 
 func _describe_http_status(response_code: int, body_txt: String) -> String:
 	var parsed = JSON.parse_string(body_txt)
 	if parsed is Dictionary and parsed.has("message"):
 		return "HTTP %d (%s)" % [response_code, str(parsed["message"])]
+	if response_code >= 500 or response_code == 0:
+		return "servidor temporariamente indisponível (HTTP %d)" % response_code
 	return "HTTP %d" % response_code
 
 func _describe_http_error(result: int, response_code: int, body: PackedByteArray) -> String:

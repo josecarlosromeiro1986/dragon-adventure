@@ -65,3 +65,14 @@ grant select on table public.speedrun_ranks to anon, authenticated;
    * O campo de apelido inicia **vazio** na primeira vitória (sem pré-preencher `"Daniel Ragnar"`), exigindo que cada jogador escolha seu apelido único.
    * Armazena `player_token` e o histórico local de corridas separado de `user://savegame.json`, permitindo iniciar **Novo Jogo** sem apagar recordes nem perder a titularidade do apelido no navegador.
    * Funciona como *fallback* automático quando o navegador estiver offline ou a API temporariamente inacessível.
+
+---
+
+## 4. Manutenção (Keep-Alive) e Resiliência Offline
+
+* **Keep-Alive Automático ([`.github/workflows/supabase-keepalive.yml`](../.github/workflows/supabase-keepalive.yml)):**
+  * Projetos no Free Tier do Supabase entram em estado `INACTIVE` após 7 dias sem atividade, removendo a resolução DNS do subdomínio `.supabase.co`.
+  * Um workflow agendado executa a cada 3 dias (`cron: "15 10 */3 * *"`) um `GET` leve na REST API pública (`speedrun_ranks?select=id&limit=1` usando apenas a `Publishable Key`) para manter o banco ativo continuamente.
+* **Sincronização de Recordes Pendentes:**
+  * Runs salvas localmente durante uma queda temporária de rede (desde que possuam apelido válido e tempo `>= 10s`) permanecem marcadas com `"synced": false` em `user://speedrun_ranks.json`.
+  * Ao reabrir a `RankingModal`, o botão **`Sincronizar (N)`** permite reenviar todos os recordes pendentes assim que a conexão com o Supabase for restabelecida.

@@ -1,0 +1,28 @@
+name: Keep-Alive Supabase Ranking
+
+on:
+  schedule:
+    # Executa a cada 3 dias (Free Tier do Supabase pausa após 7 dias sem atividade)
+    - cron: "15 10 */3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  keepalive:
+    name: Ping na API pública do Ranking (Supabase)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar endpoint público de speedrun_ranks
+        run: |
+          STATUS=$(curl -sS -o /tmp/supabase_ping.json -w "%{http_code}" \
+            "https://tgwoptupssqptvpmuija.supabase.co/rest/v1/speedrun_ranks?select=id&limit=1" \
+            -H "apikey: sb_publishable_r5Ammd2iO2rOE5eFn8mGaw_Hpo_wThb" \
+            -H "Accept: application/json")
+          echo "HTTP status: $STATUS"
+          cat /tmp/supabase_ping.json || true
+          echo ""
+          if [ "$STATUS" -lt 200 ] || [ "$STATUS" -ge 300 ]; then
+            echo "Falha ao pingar o projeto Supabase (status=$STATUS)."
+            exit 1
+          fi

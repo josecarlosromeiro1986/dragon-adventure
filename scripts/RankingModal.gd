@@ -6,6 +6,7 @@ var _manual_tab_btn: Button
 var _auto_tab_btn: Button
 var _global_scope_btn: Button
 var _mine_scope_btn: Button
+var _sync_btn: Button
 var _refresh_btn: Button
 var _close_btn: Button
 var _status_lbl: Label
@@ -15,6 +16,8 @@ var _rows_vbox: VBoxContainer
 var _active_category: String = "manual"
 var _only_mine: bool = false
 var _is_loading: bool = false
+var _sync_feedback_msg: String = ""
+var _sync_feedback_ok: bool = true
 var _last_from_network: Dictionary = {}
 var _last_error: Dictionary = {}
 
@@ -28,6 +31,7 @@ func _ready():
 	close_requested.connect(hide)
 	LeaderboardService.rankings_loaded.connect(_on_rankings_loaded)
 	LeaderboardService.submission_finished.connect(_on_submission_finished)
+	LeaderboardService.pending_sync_finished.connect(_on_pending_sync_finished)
 
 func _build_ui(margin: MarginContainer):
 	var vbox := VBoxContainer.new()
@@ -54,6 +58,13 @@ func _build_ui(margin: MarginContainer):
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	MedievalUI.style_label(title_lbl, Color("#FFD76B"), 16, 2)
 	header.add_child(title_lbl)
+
+	_sync_btn = Button.new()
+	_sync_btn.text = "Sincronizar"
+	_sync_btn.visible = false
+	MedievalUI.style_button(_sync_btn, "green", "", 12, 30)
+	_sync_btn.pressed.connect(_on_sync_pending_pressed)
+	header.add_child(_sync_btn)
 
 	_refresh_btn = Button.new()
 	_refresh_btn.text = "Atualizar"
@@ -211,7 +222,9 @@ func open(default_category: String = ""):
 	else:
 		_active_category = GameState.get_run_category()
 	_only_mine = false
+	_sync_feedback_msg = ""
 	_update_tab_styles()
+	_update_sync_button()
 	_update_footer()
 	_render_rows()
 	MedievalUI.popup_fit(self, Vector2i(820, 540))
@@ -230,7 +243,34 @@ func _set_scope(only_mine: bool):
 	_render_rows()
 
 func _on_refresh_pressed():
+	_sync_feedback_msg = ""
 	_request_refresh()
+
+func _on_sync_pending_pressed():
+	var pending_cnt := LeaderboardService.get_pending_sync_count()
+	if pending_cnt <= 0 or LeaderboardService.is_syncing_pending():
+		_update_sync_button()
+		return
+	_sync_feedback_msg = ""
+	_update_sync_button()
+	if is_instance_valid(_status_lbl):
+		_status_lbl.text = "Enviando %d recorde(s) pendente(s) ao Ranking Global..." % pending_cnt
+		MedievalUI.style_label(_status_lbl, Color("#93C5FD"), 12, 2)
+	LeaderboardService.sync_pending_local_runs()
+
+func _on_pending_sync_finished(synced_count: int, failed_count: int, error_msg: String):
+	_update_sync_button()
+	if synced_count > 0 and failed_count == 0:
+		_sync_feedback_ok = true
+		_sync_feedback_msg = "%d recorde(s) local(is) sincronizado(s) com o Ranking Global!" % synced_count
+	elif synced_count > 0 and failed_count > 0:
+		_sync_feedback_ok = false
+		_sync_feedback_msg = "%d enviado(s), %d pendente(s): %s" % [synced_count, failed_count, error_msg]
+	elif failed_count > 0:
+		_sync_feedback_ok = false
+		_sync_feedback_msg = "Falha ao sincronizar recordes pendentes: %s" % error_msg
+	if visible:
+		_render_rows()
 
 func _request_refresh():
 	_is_loading = true
@@ -249,6 +289,7 @@ func _on_rankings_loaded(category: String, _entries: Array, from_network: bool, 
 		_render_rows()
 
 func _on_submission_finished(success: bool, entry: Dictionary, _error_msg: String):
+	_update_sync_button()
 	if not visible:
 		return
 	var submitted_cat := str(entry.get("category", _active_category))
@@ -257,6 +298,15 @@ func _on_submission_finished(success: bool, entry: Dictionary, _error_msg: Strin
 		_request_refresh()
 	else:
 		_render_rows()
+
+func _update_sync_button():
+	if not is_instance_valid(_sync_btn):
+		return
+	var pending_cnt := LeaderboardService.get_pending_sync_count()
+	var syncing := LeaderboardService.is_syncing_pending()
+	_sync_btn.visible = pending_cnt > 0 or syncing
+	_sync_btn.disabled = syncing
+	_sync_btn.text = "Sincronizando..." if syncing else "Sincronizar (%d)" % pending_cnt
 
 func _update_tab_styles():
 	var is_manual := (_active_category == "manual")
@@ -274,10 +324,15 @@ func _update_footer():
 	_footer_lbl.text = "%s  •  Tempo: %s  •  Categoria: %s" % [state_tag, t_str, cat_lbl]
 
 func _update_status_label():
+	_update_sync_button()
 	if not is_instance_valid(_status_lbl):
 		return
 	var pb := LeaderboardService.get_personal_best(_active_category)
 	var pb_txt := LeaderboardService.format_exact_time(pb) if pb > 0.0 else "--:--"
+	if _sync_feedback_msg != "" and not _is_loading:
+		_status_lbl.text = "%s  •  Seu recorde pessoal: %s" % [_sync_feedback_msg, pb_txt]
+		MedievalUI.style_label(_status_lbl, Color("#86EFAC") if _sync_feedback_ok else Color("#FDE68A"), 12, 2)
+		return
 	if _only_mine:
 		var local_cnt := LeaderboardService.get_local_records(_active_category).size()
 		_status_lbl.text = "Meus Recordes (%s)  •  Total salvo: %d  •  Melhor tempo pessoal: %s" % [

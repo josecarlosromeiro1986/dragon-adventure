@@ -134,6 +134,10 @@ func _setup_modal_pause_hooks():
 
 func _sync_modal_pause():
 	var any_open := has_open_modal()
+	if not any_open:
+		var vp := get_viewport()
+		if vp and vp.gui_get_focus_owner() != null:
+			vp.gui_release_focus()
 	if get_tree().paused != any_open:
 		get_tree().paused = any_open
 		if is_instance_valid(player):

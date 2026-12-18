@@ -16,6 +16,15 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ---
 
+## [1.3.2] - 2026-12-18
+
+### Corrigido
+- **Foco de UI e abertura acidental de menus ao se movimentar (`HUD.gd`, `TouchControls.gd`, `Main.gd`, `Player.gd`, `NPC.gd`, `ZonePortal.gd`):**
+  - Definido `focus_mode = Control.FOCUS_NONE` em todos os botões da `HUD` (`TopBar`, `Comer` na `BottomBar`) e nos botões do `TouchControls`, além de liberar foco residual da interface ao fechar modais e ao movimentar/atacar no mapa, impedindo que andar com as **setas** e atacar com **Espaço** naveguem e acionem menus da barra superior ([#12](https://github.com/josecarlosromeiro1986/dragon-adventure/issues/12)).
+  - Protegido `_on_input_event` em `NPC.gd` e `ZonePortal.gd` para exigir clique/toque preciso sobre o sprite e ignorar disparos durante combate/ataque ativo (incluindo o `Explorador` itinerante nas zonas de caça), consumindo o evento apenas na interação intencional.
+
+---
+
 ## [1.3.1] - 2026-12-18
 
 ### Corrigido / Melhorado

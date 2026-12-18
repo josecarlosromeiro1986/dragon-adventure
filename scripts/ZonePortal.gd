@@ -99,10 +99,19 @@ func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int):
 		return
 	var clicked: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 	var tapped: bool = (event is InputEventScreenTouch and event.pressed)
-	if clicked or tapped:
-		var players = get_tree().get_nodes_in_group("player")
-		if players.size() > 0 and is_instance_valid(players[0]):
-			if players[0].global_position.distance_to(global_position) <= 130.0:
-				portal_triggered.emit(portal_data)
-			elif players[0].has_method("set_click_destination"):
-				players[0].set_click_destination(global_position)
+	if not clicked and not tapped:
+		return
+	var world_ev_pos: Vector2 = get_canvas_transform().affine_inverse() * event.position
+	if global_position.distance_to(world_ev_pos) > 34.0:
+		return
+	var players = get_tree().get_nodes_in_group("player")
+	if players.size() > 0 and is_instance_valid(players[0]):
+		var p = players[0]
+		if p.has_method("is_busy_in_combat") and p.is_busy_in_combat(false):
+			return
+		if p.global_position.distance_to(global_position) <= 130.0:
+			portal_triggered.emit(portal_data)
+			get_viewport().set_input_as_handled()
+		elif not GameState.auto_hunt_enabled and p.has_method("set_click_destination"):
+			p.set_click_destination(global_position)
+			get_viewport().set_input_as_handled()

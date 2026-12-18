@@ -171,18 +171,36 @@ func interact():
 	interact_cooldown = 0.25
 	interacted.emit(npc_id)
 
+func _get_player() -> Node:
+	var players = get_tree().get_nodes_in_group("player")
+	if players.size() > 0 and is_instance_valid(players[0]):
+		return players[0]
+	return null
+
 func _on_input_event(_viewport: Node, event: InputEvent, _shape_idx: int):
 	if get_tree().paused or interact_cooldown > 0.0:
 		return
 	var clicked: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 	var tapped: bool = (event is InputEventScreenTouch and event.pressed)
-	if clicked or tapped:
-		if player_in_range:
-			interact()
-		else:
-			var players = get_tree().get_nodes_in_group("player")
-			if players.size() > 0 and is_instance_valid(players[0]) and players[0].has_method("set_click_destination"):
-				players[0].set_click_destination(global_position)
+	if not clicked and not tapped:
+		return
+
+	# Exige clique/toque preciso sobre o sprite do NPC (evita disparos na borda do raio de 48px)
+	var world_ev_pos: Vector2 = get_canvas_transform().affine_inverse() * event.position
+	if global_position.distance_to(world_ev_pos) > 28.0:
+		return
+
+	var player := _get_player()
+	if is_instance_valid(player) and player.has_method("is_busy_in_combat"):
+		if player.is_busy_in_combat(npc_id == "explorador"):
+			return
+
+	if player_in_range:
+		interact()
+		get_viewport().set_input_as_handled()
+	elif npc_id != "explorador" and not GameState.auto_hunt_enabled and is_instance_valid(player) and player.has_method("set_click_destination"):
+		player.set_click_destination(global_position)
+		get_viewport().set_input_as_handled()
 
 func _update_wander_facing():
 	if abs(wander_dir.x) > abs(wander_dir.y):

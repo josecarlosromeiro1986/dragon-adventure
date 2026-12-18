@@ -276,6 +276,7 @@ func _build_controls():
 	_interact_btn = Button.new()
 	_interact_btn.visible = false
 	_interact_btn.text = "Interagir"
+	_interact_btn.focus_mode = Control.FOCUS_NONE
 	MedievalUI.style_button(_interact_btn, "gold", "", 13, 44)
 	_interact_btn.pressed.connect(_on_interact_pressed)
 	add_child(_interact_btn)
@@ -298,6 +299,7 @@ func _build_controls():
 
 	var ok_hint = Button.new()
 	ok_hint.text = "OK"
+	ok_hint.focus_mode = Control.FOCUS_NONE
 	MedievalUI.style_button(ok_hint, "stone", "", 11, 28)
 	ok_hint.pressed.connect(func():
 		_portrait_hint_dismissed = true

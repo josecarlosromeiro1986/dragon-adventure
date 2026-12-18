@@ -160,7 +160,13 @@ func _apply_medieval_hud():
 	_wrap_spell_slot(bottom_hbox, bottom_spell3, "water_bomb")
 	_build_spell_unlock_popup()
 	_build_speedrun_pill()
+	_disable_hud_button_focus()
 	_sync_touch_layout()
+
+func _disable_hud_button_focus():
+	for btn in [auto_hunt_btn, boss_btn, map_btn, shop_btn, bestiary_btn, rank_btn, inventory_btn, reset_btn, music_btn, bottom_food_btn]:
+		if is_instance_valid(btn):
+			btn.focus_mode = Control.FOCUS_NONE
 
 func _insert_icon_before(parent: Container, target: Control, tex: Texture2D, sz: int):
 	if not tex or not is_instance_valid(target):

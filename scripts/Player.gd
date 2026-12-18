@@ -380,6 +380,20 @@ func eat_food_from_ui():
 	if eat_cooldown_timer <= 0.0 and GameState.eat_food():
 		eat_cooldown_timer = 0.30
 
+func is_busy_in_combat(check_target: bool = false) -> bool:
+	if post_modal_guard_timer > 0.0 or is_attacking or _mouse_attack_held or _virtual_attack_held:
+		return true
+	if check_target and is_instance_valid(current_target):
+		return true
+	return false
+
+func _release_gameplay_ui_focus():
+	if _is_modal_blocking():
+		return
+	var vp := get_viewport()
+	if vp and vp.gui_get_focus_owner() != null:
+		vp.gui_release_focus()
+
 func _is_modal_blocking() -> bool:
 	if get_tree().paused:
 		return true
@@ -394,6 +408,7 @@ func _unhandled_input(event):
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			_release_gameplay_ui_focus()
 			if not GameState.auto_hunt_enabled:
 				var aim_dir := get_global_mouse_position() - global_position
 				if aim_dir.length() > 4.0:
@@ -480,6 +495,7 @@ func _process_manual_input(delta: float):
 		move_input = _virtual_move_vec
 
 	if move_input != Vector2.ZERO:
+		_release_gameplay_ui_focus()
 		clear_click_destination()
 		move_input = move_input.normalized()
 		velocity = velocity.move_toward(move_input * speed, ACCELERATION * delta)
@@ -507,6 +523,7 @@ func _process_manual_input(delta: float):
 		if aim_v.length() > 4.0:
 			_update_direction_from_vector(aim_v.normalized())
 	if Input.is_key_pressed(KEY_SPACE) or _mouse_attack_held or _virtual_attack_held:
+		_release_gameplay_ui_focus()
 		attack_buffer_timer = INPUT_BUFFER_TIME
 
 	# Input Buffering para Magias Elementais
